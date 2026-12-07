@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Refresh GitHub Actions' 7-day cache LRU TTL before unused ML wheel caches expire.
+  schedule:
+    - cron: "0 6 */5 * *"
 
 jobs:
   test:
@@ -13,7 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.9", "3.10", "3.11", "3.12"]
+        # Keep the matrix to 2 Python versions so cached ML/CUDA wheel sets (~3.8 GiB each)
+        # stay under GitHub Actions' 10 GiB per-repository cache limit without evicting each other.
+        python-version: ["3.10", "3.12"]
 
     permissions:
       contents: read
@@ -21,11 +26,6 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-
-    - name: Configure Cloudsmith package access
-      uses: georgian-io/global-github-actions-public/.github/actions/setup-cloudsmith@31d12c08e31d2c1a4270172c704428efcdffbe55
-      with:
-        python-repository: georgian-main
 
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v5
@@ -35,15 +35,27 @@ jobs:
     - name: Install uv
       uses: astral-sh/setup-uv@803947b9bd8e9f986429fa0c5a41c367cd732b41 # v7.2.1
       with:
-        # Keep downloaded wheels between runs. Every package comes through
-        # Cloudsmith, which bills per byte delivered, so re-downloading them
-        # in every job is expensive. prune-cache: false stops setup-uv
-        # dropping pre-built wheels before it saves the cache.
-        enable-cache: true
-        prune-cache: false
+        # setup-uv's built-in cache only restores on an exact OS/patch/lockfile match,
+        # so any runner update or dependency bump re-downloads ~3.8 GiB from Cloudsmith.
+        enable-cache: false
+
+    - name: Configure Cloudsmith package access
+      uses: georgian-io/global-github-actions-public/.github/actions/setup-cloudsmith@31d12c08e31d2c1a4270172c704428efcdffbe55
+      with:
+        python-repository: georgian-main
+
+    - name: Cache uv downloads
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/uv
+        key: uv-test-${{ runner.os }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock', 'pyproject.toml') }}
+        restore-keys: |
+          uv-test-${{ runner.os }}-py${{ matrix.python-version }}-
 
     - name: Install dependencies
+      if: github.event_name != 'schedule'
       run: make install-dev
 
     - name: Run tests
+      if: github.event_name != 'schedule'
       run: make test
