@@ -17,15 +17,9 @@ jobs:
 
     permissions:
       contents: read
-      id-token: write
 
     steps:
     - uses: actions/checkout@v4
-
-    - name: Configure Cloudsmith package access
-      uses: georgian-io/global-github-actions-public/.github/actions/setup-cloudsmith@31d12c08e31d2c1a4270172c704428efcdffbe55
-      with:
-        python-repository: georgian-main
 
     - name: Set up Python ${{ matrix.python-version }}
       uses: actions/setup-python@v5
